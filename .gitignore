@@ -1,0 +1,18 @@
+# large or regenerable data (see DATASETS.md for how to make it)
+/data/
+/results/
+/logs/
+/runs/
+# local environment
+/.venv/
+__pycache__/
+*.pyc
+# old work, kept locally only
+/archive/
+# papers: separate Overleaf projects, not part of this code
+/overleaf/
+/drafts/
+# private settings (accounts, buckets, cluster access)
+scripts/gcloud/config.sh
+AGENTS.local.md
+.claude/

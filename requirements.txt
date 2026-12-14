@@ -1,0 +1,9 @@
+# Python 3.12, one NVIDIA GPU (CUDA). Versions used for the results in RESULTS.md.
+torch==2.11.0          # CUDA build: pip install torch --index-url https://download.pytorch.org/whl/cu128
+faiss-cpu==1.15.1
+numpy==2.5.4
+pandas==3.1.0
+matplotlib==3.11.2
+# only for encoding the datasets (src/prep/encode.py)
+transformers
+huggingface_hub
