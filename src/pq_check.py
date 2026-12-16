@@ -39,7 +39,7 @@ PQ_MS = [8, 16, 32, 64]        # bytes per vector (pieces of 128/m numbers, 256 
 ERR_BYTES = 2                  # stored error e(v) (fp16)
 EPS = 1e-3                     # float safety margin: survivor if lb < beta + EPS; found if d < beta + EPS
 EFMIN = 1024                   # HNSW search effort floor (setting hnsw_f1m1024 of hnsw_ta.py)
-DEV = "cuda"
+DEV = os.environ.get("MVS_DEVICE", "cuda")   # MVS_DEVICE=cpu only for local tests
 
 
 def chunks(N, step):
@@ -173,7 +173,7 @@ def run(a):
     offs = offs0[1:]                                                   # for hnsw_lists (vector id -> doc id)
     doc_of = torch.repeat_interleave(torch.arange(n, device=DEV), lens)
     pqs = [PQ(a.codes, m, DEV) for m in PQ_MS]
-    free = torch.cuda.mem_get_info()[0]
+    free = torch.cuda.mem_get_info()[0] if DEV == "cuda" else float("inf")
     vgpu = a.vgpu if a.vgpu >= 0 else int(free > V.nbytes + (4 << 30))
     log(f"STEP load vectors ({V.nbytes / 2**30:.1f} GiB) -> {'GPU' if vgpu else 'pinned host memory'}")
     Vt = torch.from_numpy(np.ascontiguousarray(V))

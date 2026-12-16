@@ -38,7 +38,7 @@ from hnsw_ta import ta_table
 
 torch.backends.cuda.matmul.allow_tf32 = False
 torch.backends.cudnn.allow_tf32 = False
-DEV = "cuda"
+DEV = os.environ.get("MVS_DEVICE", "cuda")   # MVS_DEVICE=cpu only for local tests
 K = 10
 GS = [4, 8, 16, 32]        # group sizes (vectors per group, average)
 BG = 32                    # bytes of the PQ code of a group direction

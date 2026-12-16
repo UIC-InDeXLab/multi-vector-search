@@ -31,6 +31,7 @@ from shared.ta import ta_cost
 torch.backends.cuda.matmul.allow_tf32 = False
 KS = [10, 100, 1000]
 LCAP = 65536
+DEV = os.environ.get("MVS_DEVICE", "cuda")   # MVS_DEVICE=cpu only for local tests
 EFCAP = 1 << 18   # HNSW search effort cap: faiss search time grows ~quadratically with effort at this size;
                   # only touches lists deeper than 16,384 documents at effort factor 4
 
@@ -148,7 +149,7 @@ def run(a):
     # Python's Ctrl-C hook makes faiss split deep searches into blocks of 1-2 queries -> ~2 cores used.
     # Clearing it lets one call use all threads (measured 10x faster).
     faiss.InterruptCallback.clear_instance()
-    meta, V, lens, Q, qids, pids = load(a.emb, "cuda")
+    meta, V, lens, Q, qids, pids = load(a.emb, DEV)
     corpus = Corpus(V, lens)
     n, N = corpus.n, int(V.shape[0])
     lens_np = lens.cpu().numpy().astype(np.int64)
@@ -171,7 +172,7 @@ def run(a):
         delta_t = rho.mean(1)
         delta = delta_t.cpu().numpy()
         true_kth = {K: float(np.partition(delta, K - 1)[K - 1]) for K in KS}
-        ref, _ = ta_cost(delta_t, rho, torch.zeros(32, device="cuda"), KS)  # stopping row on full exact lists
+        ref, _ = ta_cost(delta_t, rho, torch.zeros(32, device=DEV), KS)  # stopping row on full exact lists
         qc = q.cpu().numpy().astype(np.float32)
         for src in sources:
             cache = {}

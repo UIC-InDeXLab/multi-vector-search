@@ -35,7 +35,7 @@ torch.backends.cuda.matmul.allow_tf32 = False
 K = 10
 PQ_MS = [8, 16, 32, 64]
 ERR_BYTES = 2
-DEV = "cuda"
+DEV = os.environ.get("MVS_DEVICE", "cuda")   # MVS_DEVICE=cpu only for local tests
 
 
 def doc_chunks(lens_np, step=1 << 20):
@@ -52,7 +52,7 @@ class Vecs:
     """Document vectors on the GPU if they fit, else pinned host memory; squared norms on the GPU."""
 
     def __init__(self, V, lens_np, log):
-        free = torch.cuda.mem_get_info()[0]
+        free = torch.cuda.mem_get_info()[0] if DEV == "cuda" else float("inf")
         self.gpu = free > V.nbytes + (12 << 30)
         log(f"load vectors ({V.nbytes / 2**30:.1f} GiB) -> {'GPU' if self.gpu else 'pinned host memory'}")
         t = torch.from_numpy(np.ascontiguousarray(V))
