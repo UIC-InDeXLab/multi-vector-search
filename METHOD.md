@@ -48,6 +48,27 @@ Numbers for every stage are in `RESULTS.md`; datasets in `DATASETS.md`.
   The original version, with fixed landmark points and precomputed sorted lists, is not part of this code (see
   "Earlier ideas" below).
 
+### MaxSim variant (stage 1 only)
+
+`hnsw_ta.py build/run --score maxsim` ranks documents by ColBERT's MaxSim instead of Eq. 1, written as a distance
+so that every "smaller is better" rule of the code stays the same:
+
+```
+ρ(q_j, D) = 2 − max_{v ∈ D} ⟨q_j, v⟩               per query vector
+δ(q, D)   = (1/32) Σ_j ρ(q_j, D) = 2 − MaxSim(q, D)/32
+```
+
+- δ is a decreasing function of MaxSim, so it ranks documents exactly as MaxSim does.
+- All vectors have norm ≈ 1, so ⟨q_j, v⟩ ≤ ~1 and ρ stays positive; the clamps at zero stay valid.
+- The index is `IndexHNSWSQ` with `METRIC_INNER_PRODUCT` (same M, efConstruction, training, fp16 storage). Its hits
+  come in decreasing inner product, so the first hit of each document is still its best; the list value is 2 − ⟨q_j, v⟩.
+  `hnsw_lists` asserts that the index metric matches the score.
+- **The stop rule still holds.** Column j lists documents in increasing ρ(q_j, ·), so a document not seen in rows
+  1 … t has ρ(q_j, D) ≥ β_j(t) for every j. Averaging over j: δ(q, D) ≥ mean_j β_j(t) = T(t). Nothing in the
+  argument uses the form of ρ, only that δ is the mean of the 32 per-column values. (This assumes complete
+  lists; with HNSW lists the caveat above applies unchanged.)
+- Stages 2 and 3 are not changed: their bounds are Euclidean and they read the L2 index.
+
 ## 3. Stage 2: the exact check with PQ copies (`src/pq_check.py`)
 
 After stage 1 stops at row t with radii β_j (row-t distances) and scored documents S:

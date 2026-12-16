@@ -51,12 +51,16 @@ class Corpus:
             self.chunks.append((d0, d1, v0, v1))
             d0, v0 = d1, v1
 
-    def min_dist(self, P):
-        """P [c, 128] fp32 probes -> [n, c] fp32: min_l ‖p − v_il‖ for every doc i."""
+    def min_dist(self, P, score="l2"):
+        """P [c, 128] fp32 probes -> [n, c] fp32: min_l ‖p − v_il‖ for every doc i (score "l2"), or
+        2 − max_l ⟨p, v_il⟩ (score "maxsim": MaxSim as a distance, see METHOD.md §2, "MaxSim variant")."""
         pn = (P ** 2).sum(1)
         out = torch.empty(self.n, P.shape[0], device=P.device)
         for d0, d1, v0, v1 in self.chunks:
             G = self.V[v0:v1].float() @ P.T                    # [vecs, c]
+            if score == "maxsim":
+                out[d0:d1] = torch.segment_reduce(G, "max", lengths=self.lens[d0:d1], axis=0)
+                continue
             D2 = self.vn[v0:v1, None] + pn[None, :] - 2 * G
             out[d0:d1] = torch.segment_reduce(D2, "min", lengths=self.lens[d0:d1], axis=0)
-        return out.clamp_(min=0).sqrt_()
+        return 2 - out if score == "maxsim" else out.clamp_(min=0).sqrt_()

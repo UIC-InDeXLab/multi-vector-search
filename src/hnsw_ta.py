@@ -15,6 +15,9 @@ with efSearch = f × vectors requested; "hnsw_f{f}m{e}" = same but efSearch neve
      if it did not stop within l rows: every document in the table was scored; l *= 2 (cap LCAP -> full scan)
 Writes results.csv (one row per query × source × K) and lists.csv (one row per query × source × depth).
 The setting used by every later stage is --f 1m1024 (effort 1, efSearch never below 1,024).
+--score maxsim (build and run; default l2): ColBERT's MaxSim as a distance, rho_j = 2 − max_v <q_j, v> and
+delta = mean_j rho_j = 2 − MaxSim/32, with an inner-product HNSW index (METHOD.md §2, "MaxSim variant").
+Stage 1 only: the later stages read the L2 index and their bounds are Euclidean.
 """
 import argparse, json, os, sys, time
 
@@ -47,8 +50,11 @@ def build(a):
     V = np.memmap(f"{a.emb}/doc_emb.f16", dtype=np.float16, mode="r").reshape(-1, 128)
     N = V.shape[0]
     log(f"STEP build HNSW | {a.emb}: {N:,} vectors | M={a.M} efConstruction={a.efc} fp16 storage | "
-        f"{faiss.omp_get_max_threads()} threads -> {a.index}")
-    idx = faiss.IndexHNSWSQ(128, faiss.ScalarQuantizer.QT_fp16, a.M)
+        f"{faiss.omp_get_max_threads()} threads | score {a.score} -> {a.index}")
+    if a.score == "maxsim":                                             # inner products, largest first
+        idx = faiss.IndexHNSWSQ(128, faiss.ScalarQuantizer.QT_fp16, a.M, faiss.METRIC_INNER_PRODUCT)
+    else:
+        idx = faiss.IndexHNSWSQ(128, faiss.ScalarQuantizer.QT_fp16, a.M)
     idx.hnsw.efConstruction = a.efc
     idx.train(np.asarray(V[:10000], dtype=np.float32))
     t0, step = time.time(), 1 << 20
@@ -65,9 +71,12 @@ def build(a):
 
 
 # ---------------------------------------------------------------- lists
-def hnsw_lists(idx, q, l, f, offs, efmin=0):
+def hnsw_lists(idx, q, l, f, offs, efmin=0, score="l2"):
     """Top-l distinct documents for each of the 32 query vectors from the HNSW index.
-    Returns docs [l, 32] int64, vals [l, 32] float32 (distance, not squared), ndis, vectors requested (max)."""
+    Returns docs [l, 32] int64, vals [l, 32] float32 (distance, not squared; for score "maxsim" 2 − inner
+    product, from an inner-product index), ndis, vectors requested (max)."""
+    want = faiss.METRIC_INNER_PRODUCT if score == "maxsim" else faiss.METRIC_L2
+    assert idx.metric_type == want, f"index metric {idx.metric_type} does not match score {score!r}"
     docs = np.full((l, 32), -1, dtype=np.int64)
     vals = np.zeros((l, 32), dtype=np.float32)
     todo, kv, ndis, last = list(range(32)), 4 * l, 0, 0
@@ -87,7 +96,7 @@ def hnsw_lists(idx, q, l, f, offs, efmin=0):
             if True:
                 o = o[:l]
                 docs[:len(o), j] = dc[o]
-                vals[:len(o), j] = np.sqrt(np.maximum(d[o], 0))
+                vals[:len(o), j] = 2 - d[o] if score == "maxsim" else np.sqrt(np.maximum(d[o], 0))
                 if len(o) < l:                                          # short column: repeat last value (still a
                     vals[len(o):, j] = vals[len(o) - 1, j]              # valid bound if the list were exact)
             else:
@@ -164,11 +173,11 @@ def run(a):
     qsel = list(range(len(qids)))[:a.n_queries] if a.n_queries else list(range(len(qids)))
     linear = 32 * N
     log(f"STEP hnsw_ta | {a.emb}: n={n:,} docs, {N:,} vectors | {len(qsel)} queries | K {KS} | sources {sources} | "
-        f"depth cap {LCAP}")
+        f"depth cap {LCAP} | score {a.score}")
     rows, lrows, mism, t0 = [], [], 0, time.time()
     for qn, qi in enumerate(qsel):
         q = Q[qi]
-        rho = corpus.min_dist(q)                                        # [n, 32] exact per-vector distances
+        rho = corpus.min_dist(q, a.score)                               # [n, 32] exact per-vector distances
         delta_t = rho.mean(1)
         delta = delta_t.cpu().numpy()
         true_kth = {K: float(np.partition(delta, K - 1)[K - 1]) for K in KS}
@@ -184,7 +193,8 @@ def run(a):
                         d_, v_ = exact_lists(rho, l)
                         nd, kv = 0, 0
                     else:
-                        d_, v_, nd, kv = hnsw_lists(idx, qc, l, spec(src)[0], offs, efmin=spec(src)[1])
+                        d_, v_, nd, kv = hnsw_lists(idx, qc, l, spec(src)[0], offs, efmin=spec(src)[1],
+                                                     score=a.score)
                     cache[l] = (d_, v_, nd)
                     rec = np.nan
                     if src != "exact":
@@ -240,7 +250,7 @@ def run(a):
             log(f"hnsw_ta queries: {done}/{len(qsel)} | {el / done:.1f}s/query | ETA {fmt_eta(el / done * (len(qsel) - done))}"
                 f" | exact-list check mismatches {mism} | K=10 medians so far -> {s}")
     json.dump(dict(emb=a.emb, index=a.index, n=n, N=N, queries=len(qsel), KS=KS, LCAP=LCAP, f=fs_list,
-                   mismatches=mism), open(f"{a.out}/run_meta.json", "w"), indent=1)
+                   mismatches=mism, score=a.score), open(f"{a.out}/run_meta.json", "w"), indent=1)
     log(f"DONE hnsw_ta -> {a.out}/results.csv (exact-list check mismatches: {mism})")
 
 
@@ -256,5 +266,6 @@ if __name__ == "__main__":
     ap.add_argument("--f", default="1,2,4")
     ap.add_argument("--n_queries", type=int, default=0)
     ap.add_argument("--threads", type=int, default=32)
+    ap.add_argument("--score", choices=["l2", "maxsim"], default="l2")   # maxsim: METHOD.md §2, "MaxSim variant"
     a = ap.parse_args()
     build(a) if a.cmd == "build" else run(a)
