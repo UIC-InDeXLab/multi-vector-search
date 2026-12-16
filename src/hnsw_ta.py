@@ -97,7 +97,7 @@ def hnsw_lists(idx, q, l, f, offs, efmin=0):
 
 
 def exact_lists(rho, l):
-    v, i = torch.topk(rho, l, dim=0, largest=False, sorted=True)      # [l, 32]
+    v, i = torch.topk(rho, min(l, rho.shape[0]), dim=0, largest=False, sorted=True)   # [l, 32]; all n rows if l > n
     return i.cpu().numpy().astype(np.int64), v.cpu().numpy()
 
 
@@ -189,7 +189,7 @@ def run(a):
                     rec = np.nan
                     if src != "exact":
                         ex, _ = exact_lists(rho, l)
-                        rec = np.mean([np.intersect1d(ex[:, j], d_[:, j]).size / l for j in range(32)])
+                        rec = np.mean([np.intersect1d(ex[:, j], d_[:, j]).size / len(ex) for j in range(32)])
                     lrows.append(dict(qid=int(qids[qi]), source=src, depth=l, list_recall=rec, hnsw_ndis=nd,
                                       max_vectors_requested=kv, seconds=time.time() - ts))
                     dlog(f"query {qn + 1}/{len(qsel)} | {src} | list depth {l:,} built in {time.time() - ts:.1f}s"
