@@ -1,0 +1,1 @@
+{"method": "hnsw_ta.adapter:HnswTA", "params": {"M": 32, "ef_construction": 200, "train_size": 10000}}
