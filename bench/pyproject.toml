@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mvrbench"
+version = "0.1.0"
+description = "Harness and evaluator for multi-vector retrieval methods, with HNSW-TA"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.optional-dependencies]
+run = [
+    "faiss-cpu==1.16.0",
+    "numpy==1.26.4",
+    "ir_measures==0.4.3",
+    "pytrec_eval-terrier==0.5.11",
+    "pytest>=7",
+]
+# Install torch==2.11.0 (CPU or CUDA build) first; torch 2.16 breaks transformers 4.46.3.
+encode = [
+    "colbert-ai @ git+https://github.com/stanford-futuredata/ColBERT.git@cc4f3dc91c0b45d2d08c251d9d95178285c65f1c",
+    "numpy",
+    "transformers==4.46.3",
+]
+
+[project.scripts]
+mvrbench-eval = "mvrbench.evaluate:main"
+mvrbench-exact = "mvrbench.exact:main"
+mvrbench-encode = "mvrbench.encode:main"
+mvrbench-run = "mvrbench.harness:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "methods"]
+pythonpath = ["methods"]

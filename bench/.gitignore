@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# Data, indexes and results never go in git
+*.npy
+*.faiss
+/data/
+/emb/
+/idx/
+/out/

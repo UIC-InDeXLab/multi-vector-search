@@ -1,0 +1,1 @@
+{"method": "hnsw_ta.adapter:HnswTA", "params": {"ef_min": 1024, "depth_cap": 65536}}
